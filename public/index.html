@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyCrew — your AI study crew</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <h1>StudyCrew</h1>
+      <p class="tagline">
+        A crew of AI study agents that turns your syllabus and exam date into
+        daily missions, quizzes, and spaced-repetition reviews.
+      </p>
+      <div class="crew" id="crew-badges">
+        <span class="badge planner"><strong>Planner</strong> builds your daily missions</span>
+        <span class="badge tutor"><strong>Tutor</strong> explains from your notes</span>
+        <span class="badge quizzer"><strong>Quizzer</strong> writes &amp; grades quizzes</span>
+        <span class="badge checker"><strong>Checker</strong> schedules your reviews</span>
+      </div>
+      <p class="mode" id="llm-mode"></p>
+    </div>
+  </header>
+
+  <main>
+    <section class="card" id="plan-section">
+      <h2><span class="dot planner"></span>1. Plan with Planner</h2>
+      <p class="hint">
+        One topic per line. Add <code>| weight</code> to give harder topics more
+        sessions (e.g. <code>Photosynthesis | 2</code>).
+      </p>
+      <div class="form-grid">
+        <label class="wide">
+          Syllabus topics
+          <textarea id="topics" rows="4"></textarea>
+        </label>
+        <label>
+          Exam date
+          <input type="date" id="exam-date" />
+        </label>
+        <label>
+          Minutes per day
+          <input type="number" id="daily-minutes" min="10" max="600" step="5" value="50" />
+        </label>
+      </div>
+      <button class="primary" id="build-plan">Build my plan</button>
+      <p class="error" id="plan-error" hidden></p>
+      <p class="summary" id="plan-summary" hidden></p>
+      <div id="plan-output"></div>
+    </section>
+
+    <section class="card" id="learn-section">
+      <h2><span class="dot tutor"></span>2. Learn with Tutor, quiz with Quizzer</h2>
+      <div class="form-grid">
+        <label>
+          Topic
+          <select id="topic-select"></select>
+        </label>
+        <label class="wide">
+          Your class notes for this topic
+          <textarea id="notes" rows="5" placeholder="Paste your notes here. Bold key terms like **chlorophyll** to help the Quizzer."></textarea>
+        </label>
+      </div>
+      <div class="button-row">
+        <button class="primary tutor-btn" id="teach">Teach me</button>
+        <button class="primary quizzer-btn" id="quiz">Quiz me</button>
+      </div>
+      <p class="error" id="learn-error" hidden></p>
+      <div id="explanation" hidden>
+        <h3 id="explanation-title"></h3>
+        <p id="explanation-summary"></p>
+        <ul id="explanation-points"></ul>
+      </div>
+      <form id="quiz-form" hidden>
+        <h3>Quiz</h3>
+        <div id="quiz-questions"></div>
+        <button type="submit" class="primary quizzer-btn">Submit answers</button>
+      </form>
+      <div id="quiz-results" hidden></div>
+    </section>
+
+    <section class="card" id="review-section">
+      <h2><span class="dot checker"></span>3. Review queue (Checker, SM-2)</h2>
+      <p class="hint">
+        Cards from your quizzes land here. Recall the answer, flip the card,
+        then grade yourself honestly — SM-2 schedules the next review.
+      </p>
+      <button class="ghost" id="refresh-due">Refresh queue</button>
+      <p class="summary" id="due-summary"></p>
+      <div id="due-list"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>StudyCrew · Built for Cosmo Hacks 2026 (Middle &amp; High School division) · Runs fully offline in demo mode — no API key needed.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
