@@ -81,6 +81,11 @@ textarea, input, select {
   color: var(--text);
   width: 100%;
 }
+input[type="checkbox"], input[type="radio"] {
+  width: auto;
+  padding: 0;
+  flex: none;
+}
 textarea:focus, input:focus, select:focus { outline: 2px solid var(--planner); outline-offset: 1px; }
 button:focus-visible, a:focus-visible, input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
   outline: 3px solid var(--planner); outline-offset: 2px;
@@ -121,7 +126,8 @@ button.ghost { background: transparent; border-color: var(--border); color: var(
 }
 .mission:hover { background: var(--bg); }
 .mission.done .mission-title { text-decoration: line-through; color: var(--muted); }
-.mission-title { flex: 1; }
+.mission-title { flex: 1; min-width: 0; }
+.mission input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--planner); }
 .mission-minutes { color: var(--muted); font-size: 0.85rem; white-space: nowrap; }
 .mission button { padding: 0.25rem 0.7rem; font-size: 0.85rem; }
 
