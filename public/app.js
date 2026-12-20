@@ -59,6 +59,31 @@ function showError(id, message) {
 }
 
 // ---------------------------------------------------------------------------
+// Progress strip
+// ---------------------------------------------------------------------------
+
+function renderProgress(progress) {
+  if (!progress) return;
+  $('stat-missions').textContent =
+    progress.missionsTotal > 0
+      ? `${progress.missionsDone}/${progress.missionsTotal}`
+      : '0';
+  $('stat-today').textContent =
+    progress.missionsTodayTotal > 0
+      ? `${progress.missionsTodayDone}/${progress.missionsTodayTotal}`
+      : '–';
+  $('stat-due').textContent = String(progress.cardsDueToday);
+  $('stat-streak').textContent = String(progress.streakDays);
+  $('stat-exam').textContent =
+    progress.daysUntilExam === null ? '–' : String(progress.daysUntilExam);
+}
+
+async function refreshProgress() {
+  const { progress } = await api('/api/progress');
+  renderProgress(progress);
+}
+
+// ---------------------------------------------------------------------------
 // Planner
 // ---------------------------------------------------------------------------
 
@@ -78,13 +103,14 @@ async function buildPlan() {
   showError('plan-error', null);
   try {
     const topics = parseTopics($('topics').value);
-    const { plan, summary } = await api('/api/plan', {
+    const { plan, summary, progress } = await api('/api/plan', {
       topics,
       examDate: $('exam-date').value,
       dailyMinutes: Number($('daily-minutes').value),
     });
     state.plan = plan;
     renderPlan(summary);
+    renderProgress(progress);
     syncTopicSelect();
   } catch (error) {
     showError('plan-error', error.message);
@@ -131,12 +157,13 @@ function renderPlan(summary) {
 }
 
 async function toggleMission(missionId, done) {
-  const { mission } = await api('/api/mission/done', { missionId, done });
+  const { mission, progress } = await api('/api/mission/done', { missionId, done });
   for (const day of state.plan.days) {
     const found = day.missions.find((m) => m.id === missionId);
     if (found) found.done = mission.done;
   }
   renderPlan(computeSummary());
+  renderProgress(progress);
 }
 
 function computeSummary() {
@@ -273,6 +300,7 @@ async function submitQuiz(event) {
       ${resultsHtml}`;
     $('quiz-results').hidden = false;
     $('quiz-form').hidden = true;
+    renderProgress(result.progress);
     await refreshDue();
   } catch (error) {
     showError('learn-error', error.message);
@@ -317,7 +345,8 @@ async function refreshDue() {
 }
 
 async function gradeCard(cardId, quality) {
-  const { card } = await api('/api/review', { cardId, quality });
+  const { card, progress } = await api('/api/review', { cardId, quality });
+  renderProgress(progress);
   const el = document.querySelector(`[data-card="${cardId}"]`);
   if (el) {
     el.innerHTML = `<p>✓ Scheduled — next review on <strong>${card.dueDate}</strong> (in ${card.intervalDays} day${card.intervalDays === 1 ? '' : 's'}).</p>`;
@@ -325,6 +354,133 @@ async function gradeCard(cardId, quality) {
   const remaining = document.querySelectorAll('.review-card .front').length;
   $('due-summary').textContent =
     remaining === 0 ? 'Queue cleared. Nice work!' : `${remaining} card(s) still due.`;
+}
+
+// ---------------------------------------------------------------------------
+// College money check (GradBuddy)
+// ---------------------------------------------------------------------------
+
+const US_STATES = [
+  'AL', 'AK', 'AZ', 'AR', 'CA', 'CO', 'CT', 'DE', 'DC', 'FL', 'GA', 'HI',
+  'ID', 'IL', 'IN', 'IA', 'KS', 'KY', 'LA', 'ME', 'MD', 'MA', 'MI', 'MN',
+  'MS', 'MO', 'MT', 'NE', 'NV', 'NH', 'NJ', 'NM', 'NY', 'NC', 'ND', 'OH',
+  'OK', 'OR', 'PA', 'RI', 'SC', 'SD', 'TN', 'TX', 'UT', 'VT', 'VA', 'WA',
+  'WV', 'WI', 'WY',
+];
+
+const money = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  maximumFractionDigits: 0,
+});
+
+function formatMoney(value) {
+  return value === null || value === undefined ? '–' : money.format(value);
+}
+
+async function loadGradBuddyColleges() {
+  const select = $('gb-college');
+  select.innerHTML = '<option value="">Loading colleges…</option>';
+  try {
+    const { colleges } = await api(`/api/gradbuddy/colleges?state=${$('gb-state').value}`);
+    select.innerHTML =
+      colleges.length === 0
+        ? '<option value="">No colleges found for this state</option>'
+        : colleges
+            .map(
+              (c) =>
+                `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}${c.city ? ` — ${escapeHtml(c.city)}` : ''}</option>`,
+            )
+            .join('');
+  } catch (error) {
+    select.innerHTML = '<option value="">Could not load colleges</option>';
+    showError('gb-error', error.message);
+  }
+}
+
+async function loadGradBuddyMajors() {
+  const select = $('gb-major');
+  try {
+    const { majors } = await api('/api/gradbuddy/majors');
+    select.innerHTML = majors
+      .map((m) => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`)
+      .join('');
+  } catch (error) {
+    select.innerHTML = '<option value="">Could not load majors</option>';
+    showError('gb-error', error.message);
+  }
+}
+
+async function initGradBuddy() {
+  $('gb-state').innerHTML = US_STATES.map(
+    (code) => `<option value="${code}"${code === 'TX' ? ' selected' : ''}>${code}</option>`,
+  ).join('');
+  // The panel is a side feature: if GradBuddy is unreachable, show the
+  // error here and leave the study core untouched.
+  await Promise.allSettled([loadGradBuddyColleges(), loadGradBuddyMajors()]);
+}
+
+async function checkCollegeCosts() {
+  showError('gb-error', null);
+  const button = $('gb-check');
+  button.disabled = true;
+  button.textContent = 'Checking…';
+  try {
+    const { check } = await api('/api/gradbuddy/plan', {
+      college: $('gb-college').value,
+      major: $('gb-major').value,
+      state: $('gb-state').value,
+      familyIncome: Number($('gb-income').value),
+    });
+    renderGradBuddyResult(check);
+  } catch (error) {
+    showError('gb-error', error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Check my college costs';
+  }
+}
+
+function renderGradBuddyResult(check) {
+  const stats = [
+    ['You would borrow', formatMoney(check.borrowed)],
+    ['Total repaid', formatMoney(check.totalCost)],
+    [check.fits ? 'Suggested monthly payment' : 'Minimum monthly payment', formatMoney(check.monthlyPayment)],
+    ['Starting salary (major)', formatMoney(check.firstYearIncome)],
+    ['Cost per year', formatMoney(check.yearlyCost)],
+    ['Estimated grants & aid', formatMoney(check.grants)],
+  ];
+  const fixes = check.fixes.length
+    ? `<h4>Ways to close the gap</h4><ul>${check.fixes
+        .map(
+          (fix) =>
+            `<li><strong>${escapeHtml(fix.title)}.</strong> ${escapeHtml(fix.body)}${fix.amount ? ` <em>${escapeHtml(fix.amount)}</em>` : ''}</li>`,
+        )
+        .join('')}</ul>`
+    : '';
+  $('gb-result').innerHTML = `
+    <div class="gb-card ${check.fits ? 'fits' : 'tight'}">
+      <h3>${escapeHtml(check.title)}</h3>
+      <p class="gb-lead">${escapeHtml(check.lead)}</p>
+      <div class="gb-stats">
+        ${stats
+          .map(
+            ([label, value]) =>
+              `<div class="gb-stat"><span class="gb-value">${value}</span><span class="gb-label">${label}</span></div>`,
+          )
+          .join('')}
+      </div>
+      ${check.details.map((d) => `<p>${escapeHtml(d)}</p>`).join('')}
+      ${fixes}
+      ${
+        check.link
+          ? `<p><a class="gb-link" href="${escapeHtml(check.link)}" target="_blank" rel="noopener">Open this plan on GradBuddy →</a></p>`
+          : ''
+      }
+      <p class="gb-note">Estimate from the GradBuddy Plan API for ${escapeHtml(check.collegeName ?? 'your college')} · ${escapeHtml(check.major ?? '')}. Real aid offers vary — treat this as a starting point, not a promise.</p>
+    </div>`;
+  $('gb-result').hidden = false;
+  $('gb-result').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 // ---------------------------------------------------------------------------
@@ -337,7 +493,8 @@ async function init() {
   exam.setDate(exam.getDate() + 10);
   $('exam-date').value = exam.toISOString().slice(0, 10);
 
-  const { plan, llmMode } = await api('/api/state');
+  const { plan, llmMode, progress } = await api('/api/state');
+  renderProgress(progress);
   $('llm-mode').textContent =
     llmMode === 'remote'
       ? 'AI mode: connected LLM (LLM_API_KEY detected).'
@@ -348,6 +505,7 @@ async function init() {
   }
   syncTopicSelect();
   await refreshDue();
+  initGradBuddy(); // side panel: loads in the background, never blocks studying
 }
 
 $('build-plan').addEventListener('click', buildPlan);
@@ -359,6 +517,8 @@ $('topic-select').addEventListener('change', () => {
   loadNotesForTopic();
 });
 $('notes').addEventListener('input', saveNotes);
+$('gb-check').addEventListener('click', checkCollegeCosts);
+$('gb-state').addEventListener('change', loadGradBuddyColleges);
 
 document.addEventListener('click', (event) => {
   const study = event.target.closest('[data-study]');

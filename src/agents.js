@@ -81,11 +81,15 @@ export function createCrew({ llm = createLLM() } = {}) {
      * Turn a checked question into a review card due today. The quiz result
      * is kept as `seedQuality`; the first real SM-2 grade happens when the
      * student reviews the card in the queue.
+     *
+     * Card ids include the quiz session id: question ids (q1, q2, ...)
+     * repeat in every quiz, so `card-q1` alone would make a later quiz
+     * overwrite an earlier quiz's cards in the deck.
      */
-    toCard(question, result, now = new Date()) {
+    toCard(question, result, now = new Date(), sessionId = null) {
       const card = createCard(
         {
-          id: `card-${question.id}`,
+          id: sessionId ? `card-${sessionId}-${question.id}` : `card-${question.id}`,
           front: question.prompt,
           back: result.expected ?? question.explanation ?? '',
           topic: question.topic ?? null,
@@ -94,8 +98,10 @@ export function createCrew({ llm = createLLM() } = {}) {
       );
       return { ...card, seedQuality: result.quality };
     },
-    cardsFromQuiz(questions, checkedQuiz, now = new Date()) {
-      return questions.map((question, i) => this.toCard(question, checkedQuiz.results[i], now));
+    cardsFromQuiz(questions, checkedQuiz, now = new Date(), sessionId = null) {
+      return questions.map((question, i) =>
+        this.toCard(question, checkedQuiz.results[i], now, sessionId),
+      );
     },
     reviewQueue(cards, now = new Date()) {
       return dueCards(cards, now);

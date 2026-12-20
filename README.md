@@ -27,9 +27,9 @@ Requires Node.js 18+. No dependencies to install, no API key needed:
 npm start
 ```
 
-Then open <http://localhost:3000>. Sample topics and notes are prefilled, so you can build a plan, take a quiz, and review cards immediately.
+Then open <http://localhost:3000>. Sample topics and notes are prefilled, so you can build a plan, take a quiz, and review cards immediately. Your plan, flashcards, and study streak are saved to `data/studycrew.json` on this device, so restarting the server picks up right where you left off (set `STUDYCREW_DATA` to save somewhere else).
 
-Run the test suite (27 tests, fully offline):
+Run the test suite (47 tests, fully offline):
 
 ```bash
 npm test
@@ -53,9 +53,14 @@ If the API call fails, StudyCrew automatically falls back to demo mode instead o
 - **`src/quiz.js`** — grading. Multiple choice, short answer (case/punctuation/accent-insensitive), and open-ended recall, plus the mapping from results to SM-2 quality grades.
 - **`src/llm.js`** — provider-agnostic LLM layer with the offline demo mode described above.
 - **`src/agents.js`** — wires the four agents together.
+- **`src/store.js`** — local JSON persistence: plan, SM-2 deck, and study-day history survive restarts (atomic writes, no database, no accounts). Quiz sessions stay in memory so answer keys are never written to disk.
+- **`src/progress.js`** — the progress strip: missions done (overall and today), cards due today, study streak, and days left until the exam.
+- **`src/gradbuddy.js`** — the optional *College money check* panel (see below).
 - **`server.js` + `public/`** — a zero-dependency Node server and a plain HTML/CSS/JS interface. Quiz answer keys stay on the server; the browser never sees them.
 
-State is kept in memory (single-student demo, no accounts), so restarting the server starts a fresh session.
+## College money check (GradBuddy)
+
+Studying is step one; affording college is step two. The money-check panel uses the free [GradBuddy Plan API](https://plan.gradbuddy.io) (no API key) to estimate, for a US college + major + family income: how much you'd borrow, what you'd repay in total, the monthly payment, and the major's starting salary — plus concrete fixes when the numbers don't fit a realistic budget, and a link that opens the full plan on GradBuddy. It is a side panel only: if GradBuddy is unreachable, the panel says so and everything else keeps working offline. Your study data never leaves your device; only the college, major, state, and income you enter in the panel are sent to GradBuddy.
 
 ## AI use disclosure
 
@@ -67,10 +72,9 @@ Cosmo Hacks 2026 allows AI tools, and participants must be able to explain how t
 
 ## Roadmap
 
-- Persistent storage (save plans and decks between sessions)
 - Import syllabus from PDF/photo of a textbook table of contents
 - Study-group mode: shared plan, shared review queue, friendly leaderboard
-- Exam-day countdown widgets and streaks
+- Save notes per topic between sessions, and a printable one-page plan
 
 ## License
 

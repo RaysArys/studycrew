@@ -25,6 +25,29 @@
   </header>
 
   <main>
+    <section class="progress-strip" id="progress-strip" aria-label="Your progress">
+      <div class="stat">
+        <span class="stat-value" id="stat-missions">–</span>
+        <span class="stat-label">missions done</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-today">–</span>
+        <span class="stat-label">done today</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-due">–</span>
+        <span class="stat-label">cards due today</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-streak">–</span>
+        <span class="stat-label">day study streak</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-exam">–</span>
+        <span class="stat-label">days to exam</span>
+      </div>
+    </section>
+
     <section class="card" id="plan-section">
       <h2><span class="dot planner"></span>1. Plan with Planner</h2>
       <p class="hint">
@@ -90,6 +113,39 @@
       <button class="ghost" id="refresh-due">Refresh queue</button>
       <p class="summary" id="due-summary"></p>
       <div id="due-list"></div>
+    </section>
+
+    <section class="card" id="gradbuddy-section">
+      <h2><span class="dot gradbuddy"></span>4. College money check</h2>
+      <p class="hint">
+        Studying is step one — affording college is step two. Pick a US
+        college and major, add your family's yearly income, and
+        <a href="https://gradbuddy.io" target="_blank" rel="noopener">GradBuddy</a>
+        estimates what you'd borrow and whether repaying it fits a
+        realistic budget. Estimates only; your plan, quizzes, and reviews
+        above never leave this device.
+      </p>
+      <div class="form-grid">
+        <label>
+          State
+          <select id="gb-state"></select>
+        </label>
+        <label>
+          College
+          <select id="gb-college"><option value="">Loading colleges…</option></select>
+        </label>
+        <label>
+          Major
+          <select id="gb-major"><option value="">Loading majors…</option></select>
+        </label>
+        <label>
+          Family income per year (USD)
+          <input type="number" id="gb-income" min="0" step="1000" value="75000" />
+        </label>
+      </div>
+      <button class="primary gradbuddy-btn" id="gb-check">Check my college costs</button>
+      <p class="error" id="gb-error" hidden></p>
+      <div id="gb-result" hidden></div>
     </section>
   </main>
 
