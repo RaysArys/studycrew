@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createCard, reviewCard, dueCards } from '../src/sm2.js';
 
-const NOW = new Date('2026-12-20T12:00:00Z');
+const NOW = new Date(2026, 11, 20, 12);
 
 test('createCard starts fresh and due today', () => {
   const card = createCard({ id: 'c1', front: 'Q', back: 'A' }, NOW);
@@ -21,13 +21,13 @@ test('successful reviews grow the interval 1 -> 6 -> interval * EF', () => {
   assert.equal(card.repetitions, 1);
   assert.equal(card.dueDate, '2026-12-21');
 
-  card = reviewCard(card, 5, new Date('2026-12-21T12:00:00Z'));
+  card = reviewCard(card, 5, new Date(2026, 11, 21, 12));
   assert.equal(card.intervalDays, 6);
   assert.equal(card.repetitions, 2);
   assert.equal(card.dueDate, '2026-12-27');
 
   // EF after two perfect reviews: 2.5 + 0.1 + 0.1 = 2.7 -> 6 * 2.7 = 16.2 -> 16
-  card = reviewCard(card, 5, new Date('2026-12-27T12:00:00Z'));
+  card = reviewCard(card, 5, new Date(2026, 11, 27, 12));
   assert.equal(card.intervalDays, 16);
   assert.equal(card.easeFactor, 2.8);
 });

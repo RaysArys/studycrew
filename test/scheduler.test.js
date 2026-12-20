@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 
 import { buildPlan, missionsForDate, planSummary } from '../src/scheduler.js';
 
-const START = new Date('2026-12-20T12:00:00Z');
-const EXAM = new Date('2026-12-30T12:00:00Z'); // 10 study days
+const START = new Date(2026, 11, 20, 12);
+const EXAM = new Date(2026, 11, 30, 12); // 10 study days
 
 test('plan covers every day before the exam and ends with review', () => {
   const plan = buildPlan({
@@ -66,7 +66,7 @@ test('heavier topics receive at least as many sessions as lighter ones', () => {
 test('every topic gets a session when slots allow', () => {
   const plan = buildPlan({
     topics: ['A', 'B', 'C', 'D'],
-    examDate: new Date('2026-12-23T12:00:00Z'),
+    examDate: new Date(2026, 11, 23, 12),
     startDate: START,
     dailyMinutes: 50,
     sessionMinutes: 25,

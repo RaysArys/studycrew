@@ -120,6 +120,15 @@ export function createStore({ filePath = null } = {}) {
     getQuiz(id) {
       return quizSessions.get(id) ?? null;
     },
+
+    /** Clear everything (plan, cards, study days, live quizzes). */
+    reset() {
+      plan = null;
+      cards = new Map();
+      studyDays = new Set();
+      quizSessions.clear();
+      save();
+    },
   };
 }
 

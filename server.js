@@ -3,6 +3,7 @@
 // Serves the static UI from public/ and a small JSON API that wires the
 // agent crew (src/agents.js) to the browser:
 //
+//   GET  /api/health               liveness + LLM mode
 //   GET  /api/state                plan, cards, progress, LLM mode
 //   GET  /api/progress             missions done, cards due, study streak
 //   POST /api/plan                 { topics, examDate, dailyMinutes } -> plan
@@ -12,6 +13,8 @@
 //   POST /api/grade                { sessionId, answers } -> results + new cards
 //   GET  /api/due                  review cards due today
 //   POST /api/review               { cardId, quality } -> rescheduled card
+//   POST /api/demo/seed            load a sample plan + cards (for demos)
+//   POST /api/reset                clear all saved progress
 //   GET  /api/gradbuddy/colleges?state=TX   colleges for the money-check panel
 //   GET  /api/gradbuddy/majors              majors for the money-check panel
 //   POST /api/gradbuddy/plan       { college, major, state, familyIncome }
@@ -31,12 +34,21 @@ import { createCrew } from './src/agents.js';
 import { createStore, publicQuestion } from './src/store.js';
 import { computeProgress } from './src/progress.js';
 import { createGradBuddy, GradBuddyError } from './src/gradbuddy.js';
+import { createCard, toISODate } from './src/sm2.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 const DATA_FILE =
   process.env.STUDYCREW_DATA ?? fileURLToPath(new URL('./data/studycrew.json', import.meta.url));
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = process.env.PORT === undefined ? 3000 : Number(process.env.PORT);
 const MAX_BODY_BYTES = 1024 * 1024;
+
+/** An error the student can fix by changing their input (HTTP 400). */
+class BadRequest extends Error {
+  constructor(message) {
+    super(message);
+    this.status = 400;
+  }
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -60,7 +72,8 @@ const server = createServer(async (req, res) => {
       await serveStatic(req, res, url.pathname);
     }
   } catch (error) {
-    sendJSON(res, 500, { error: error.message ?? 'Internal server error' });
+    const status = error instanceof BadRequest ? 400 : (error.status ?? 500);
+    sendJSON(res, status, { error: error.message ?? 'Internal server error' });
   }
 });
 
@@ -75,12 +88,17 @@ function progress() {
 async function handleApi(req, res, url) {
   const path = url.pathname;
 
+  if (req.method === 'GET' && path === '/api/health') {
+    return sendJSON(res, 200, { ok: true, llm: crew.llm.status() });
+  }
+
   if (req.method === 'GET' && path === '/api/state') {
     return sendJSON(res, 200, {
       plan: store.plan,
       cards: store.allCards(),
       progress: progress(),
       llmMode: crew.llm.mode,
+      llm: crew.llm.status(),
     });
   }
 
@@ -109,18 +127,13 @@ async function handleApi(req, res, url) {
   const body = await readJSON(req);
 
   if (path === '/api/plan') {
-    const plan = crew.planner.plan({
-      topics: body.topics,
-      examDate: parseDate(body.examDate),
-      dailyMinutes: body.dailyMinutes ?? 60,
-      sessionMinutes: body.sessionMinutes ?? 25,
-      reviewDays: body.reviewDays ?? 1,
-    });
+    const plan = buildValidatedPlan(body);
     store.setPlan(plan);
     return sendJSON(res, 200, { plan, summary: crew.planner.summary(plan), progress: progress() });
   }
 
   if (path === '/api/mission/done') {
+    if (!body.missionId) throw new BadRequest('missionId is required');
     const mission = store.setMissionDone(body.missionId, body.done);
     if (!mission) return sendJSON(res, 404, { error: 'Mission not found' });
     return sendJSON(res, 200, { mission, progress: progress() });
@@ -134,7 +147,8 @@ async function handleApi(req, res, url) {
 
   if (path === '/api/quiz') {
     requireTopic(body);
-    const questions = await crew.quizzer.quiz(body.topic, body.notes ?? '', body.count ?? 5);
+    const count = validateQuizCount(body.count);
+    const questions = await crew.quizzer.quiz(body.topic, body.notes ?? '', count);
     const sessionId = store.startQuiz(questions);
     return sendJSON(res, 200, {
       sessionId,
@@ -144,7 +158,14 @@ async function handleApi(req, res, url) {
 
   if (path === '/api/grade') {
     const questions = store.getQuiz(body.sessionId);
-    if (!questions) return sendJSON(res, 404, { error: 'Quiz session not found' });
+    if (!questions) {
+      return sendJSON(res, 404, {
+        error: 'Quiz session not found — it may have expired with a server restart. Start a new quiz.',
+      });
+    }
+    if (!Array.isArray(body.answers) && (body.answers === null || typeof body.answers !== 'object')) {
+      throw new BadRequest('answers must be an array');
+    }
     const checked = await crew.checker.checkQuiz(questions, body.answers ?? []);
     const cards = crew.checker.cardsFromQuiz(questions, checked, new Date(), body.sessionId);
     for (const card of cards) store.upsertCard(card);
@@ -162,10 +183,28 @@ async function handleApi(req, res, url) {
   if (path === '/api/review') {
     const card = store.getCard(body.cardId);
     if (!card) return sendJSON(res, 404, { error: 'Card not found' });
-    const updated = crew.checker.review(card, body.quality);
+    const quality = Number(body.quality);
+    if (!Number.isInteger(quality) || quality < 0 || quality > 5) {
+      throw new BadRequest('quality must be an integer from 0 to 5');
+    }
+    const updated = crew.checker.review(card, quality);
     store.upsertCard(updated);
     store.recordStudyDay();
     return sendJSON(res, 200, { card: updated, progress: progress() });
+  }
+
+  if (path === '/api/demo/seed') {
+    seedDemoData();
+    return sendJSON(res, 200, {
+      plan: store.plan,
+      summary: crew.planner.summary(store.plan),
+      progress: progress(),
+    });
+  }
+
+  if (path === '/api/reset') {
+    store.reset();
+    return sendJSON(res, 200, { progress: progress() });
   }
 
   if (path === '/api/gradbuddy/plan') {
@@ -205,16 +244,127 @@ async function gradBuddyRoute(res, run) {
 
 function requireTopic(body) {
   if (!body.topic || !String(body.topic).trim()) {
-    throw new Error('topic is required');
+    throw new BadRequest('Please pick a topic first.');
   }
 }
 
-/** Parse "YYYY-MM-DD" at UTC noon so calendar-day math is timezone-safe. */
-function parseDate(value) {
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return new Date(`${value}T12:00:00Z`);
+/**
+ * Validate /api/plan input and build the plan. Every problem the student
+ * can fix becomes a 400 with a plain-language message; the exam date is
+ * a local calendar day ("YYYY-MM-DD" from the date picker), never an
+ * instant, so plans land on the right days in every timezone.
+ */
+function buildValidatedPlan(body) {
+  const topics = Array.isArray(body.topics)
+    ? body.topics
+        .map((t) => (typeof t === 'string' ? { name: t, weight: 1 } : t))
+        .filter((t) => t && String(t.name ?? '').trim())
+    : [];
+  if (topics.length === 0) {
+    throw new BadRequest('Add at least one syllabus topic, one per line.');
   }
-  return new Date(value);
+  if (topics.length > 30) {
+    throw new BadRequest('That is a lot of topics — keep it to 30 or fewer per plan.');
+  }
+
+  let examISO;
+  try {
+    examISO = toISODate(body.examDate);
+  } catch {
+    throw new BadRequest('Pick a valid exam date.');
+  }
+  const todayISO = toISODate(new Date());
+  if (examISO <= todayISO) {
+    throw new BadRequest('Your exam date must be in the future — pick a date after today.');
+  }
+
+  const dailyMinutes = Number(body.dailyMinutes ?? 60);
+  if (!Number.isFinite(dailyMinutes) || dailyMinutes < 5 || dailyMinutes > 600) {
+    throw new BadRequest('Minutes per day must be between 5 and 600.');
+  }
+  const sessionMinutes = Number(body.sessionMinutes ?? 25);
+  if (!Number.isFinite(sessionMinutes) || sessionMinutes < 5 || sessionMinutes > 120) {
+    throw new BadRequest('Session length must be between 5 and 120 minutes.');
+  }
+  const reviewDays = Number(body.reviewDays ?? 1);
+  if (!Number.isInteger(reviewDays) || reviewDays < 0 || reviewDays > 14) {
+    throw new BadRequest('Review days must be a whole number from 0 to 14.');
+  }
+
+  try {
+    return crew.planner.plan({
+      topics,
+      examDate: examISO,
+      dailyMinutes,
+      sessionMinutes,
+      reviewDays,
+    });
+  } catch (error) {
+    throw new BadRequest(error.message);
+  }
+}
+
+function validateQuizCount(count) {
+  if (count === undefined || count === null) return 5;
+  const n = Number(count);
+  if (!Number.isInteger(n) || n < 1 || n > 10) {
+    throw new BadRequest('Quiz size must be a whole number from 1 to 10.');
+  }
+  return n;
+}
+
+/**
+ * Load a realistic demo: a 10-day biology plan starting today, two of
+ * today's missions already done, and three review cards due now — so a
+ * first-time visitor (or a demo recording) sees every feature at once.
+ * Replaces any existing progress; the UI labels it as demo data.
+ */
+function seedDemoData() {
+  store.reset();
+  const now = new Date();
+  const exam = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 10);
+  const plan = crew.planner.plan({
+    topics: [
+      { name: 'Photosynthesis', weight: 2 },
+      { name: 'Cell Respiration', weight: 1 },
+      { name: 'Genetics Basics', weight: 1 },
+    ],
+    examDate: toISODate(exam),
+    dailyMinutes: 50,
+    sessionMinutes: 25,
+    reviewDays: 1,
+  });
+  store.setPlan(plan);
+
+  const todayMissions = plan.days[0]?.missions ?? [];
+  for (const mission of todayMissions.slice(0, 2)) {
+    store.setMissionDone(mission.id, true, now);
+  }
+
+  const demoCards = [
+    {
+      id: 'card-demo-1',
+      front: 'Fill in the blank:\nThe green pigment ____ absorbs light energy in the leaves.',
+      back: 'chlorophyll — The green pigment chlorophyll absorbs light energy in the leaves.',
+      topic: 'Photosynthesis',
+    },
+    {
+      id: 'card-demo-2',
+      front: 'Which term completes this statement?\nIt happens mainly in the ____ of the cell.',
+      back: 'mitochondria — Cell respiration happens mainly in the mitochondria of the cell.',
+      topic: 'Cell Respiration',
+    },
+    {
+      id: 'card-demo-3',
+      front: 'Fill in the blank:\nEach gene can have different versions called ____.',
+      back: 'alleles — Each gene can have different versions called alleles.',
+      topic: 'Genetics Basics',
+    },
+  ];
+  for (const demo of demoCards) {
+    store.upsertCard({ ...createCard(demo, now), seedQuality: 4 });
+  }
+  store.recordStudyDay(now);
 }
 
 async function serveStatic(req, res, pathname) {
@@ -243,7 +393,9 @@ function readJSON(req) {
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > MAX_BODY_BYTES) {
-        reject(new Error('Request body too large'));
+        const error = new BadRequest('Request body too large');
+        error.status = 413;
+        reject(error);
         req.destroy();
         return;
       }
@@ -254,7 +406,7 @@ function readJSON(req) {
         const text = Buffer.concat(chunks).toString('utf8');
         resolve(text ? JSON.parse(text) : {});
       } catch {
-        reject(new Error('Invalid JSON body'));
+        reject(new BadRequest('Invalid JSON body'));
       }
     });
     req.on('error', reject);

@@ -28,7 +28,7 @@ const PLAN = {
 
 test('file-backed store persists plan, cards, and study days across restarts', () => {
   const filePath = tempFile();
-  const now = new Date('2026-12-20T12:00:00Z');
+  const now = new Date(2026, 11, 20, 12);
 
   const first = createStore({ filePath });
   first.setPlan(structuredClone(PLAN));
@@ -56,9 +56,9 @@ test('setMissionDone returns null for unknown missions and records study days on
   const store = createStore();
   store.setPlan(structuredClone(PLAN));
   assert.equal(store.setMissionDone('mission-99', true), null);
-  store.setMissionDone('mission-1', false, new Date('2026-12-20T12:00:00Z'));
+  store.setMissionDone('mission-1', false, new Date(2026, 11, 20, 12));
   assert.deepEqual(store.studyDays(), []);
-  store.setMissionDone('mission-1', true, new Date('2026-12-20T12:00:00Z'));
+  store.setMissionDone('mission-1', true, new Date(2026, 11, 20, 12));
   assert.deepEqual(store.studyDays(), ['2026-12-20']);
 });
 
@@ -82,6 +82,6 @@ test('in-memory store (no filePath) still works for tests and demos', () => {
   const store = createStore();
   store.setPlan(structuredClone(PLAN));
   assert.equal(store.plan.days.length, 1);
-  store.recordStudyDay(new Date('2026-12-21T09:00:00Z'));
+  store.recordStudyDay(new Date(2026, 11, 21, 9));
   assert.deepEqual(store.studyDays(), ['2026-12-21']);
 });

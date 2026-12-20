@@ -5,7 +5,7 @@ import { createCrew } from '../src/agents.js';
 import { createLLM } from '../src/llm.js';
 import { createStore, publicQuestion } from '../src/store.js';
 
-const NOW = new Date('2026-12-20T12:00:00Z');
+const NOW = new Date(2026, 11, 20, 12);
 const NOTES =
   'Photosynthesis is how plants make food using sunlight. ' +
   'The green pigment **chlorophyll** absorbs light energy in the leaves. ' +
@@ -26,7 +26,7 @@ test('Planner builds a plan through the crew', () => {
   const { planner } = mockCrew();
   const plan = planner.plan({
     topics: ['Photosynthesis'],
-    examDate: new Date('2026-12-27T12:00:00Z'),
+    examDate: new Date(2026, 11, 27, 12),
     startDate: NOW,
   });
   assert.equal(plan.days.length, 7);
@@ -104,7 +104,7 @@ test('Checker grades, gives feedback, and seeds review cards', async () => {
   assert.equal(reviewed.dueDate, '2026-12-21'); // first SM-2 interval: 1 day
   assert.equal(checker.reviewQueue([reviewed], NOW).length, 0);
   assert.equal(
-    checker.reviewQueue([reviewed], new Date('2026-12-21T12:00:00Z')).length,
+    checker.reviewQueue([reviewed], new Date(2026, 11, 21, 12)).length,
     1,
   );
 });

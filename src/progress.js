@@ -2,8 +2,8 @@
 // and the study streak. Pure functions over the store's data so they are
 // easy to test offline.
 //
-// All dates are UTC calendar days ("YYYY-MM-DD"), matching sm2.js and the
-// scheduler, so "today" means the same day everywhere in the app.
+// All dates are local calendar days ("YYYY-MM-DD"), matching sm2.js and
+// the scheduler, so "today" is the student's own day everywhere in the app.
 
 import { addDays, diffDays, dueCards, toISODate } from './sm2.js';
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { computeProgress, currentStreak } from '../src/progress.js';
 import { createCard, reviewCard } from '../src/sm2.js';
 
-const NOW = new Date('2026-12-20T12:00:00Z'); // a Sunday, UTC
+const NOW = new Date(2026, 11, 20, 12); // local noon, a Sunday
 
 function planWithMissions() {
   return {

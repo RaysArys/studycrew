@@ -17,39 +17,77 @@ const STOPWORDS = new Set([
   'should', 'could', 'where', 'when', 'with', 'from', 'into', 'over',
 ]);
 
-export function createLLM(env = process.env) {
+const LLM_TIMEOUT_MS = 20000;
+const LLM_MAX_ATTEMPTS = 2;
+
+export function createLLM(env = process.env, { fetchImpl = globalThis.fetch } = {}) {
   const apiKey = env.LLM_API_KEY?.trim();
   const baseUrl = (env.LLM_BASE_URL?.trim() || 'https://api.openai.com/v1').replace(/\/$/, '');
   const model = env.LLM_MODEL?.trim() || 'gpt-4o-mini';
   const mode = apiKey ? 'remote' : 'mock';
 
+  /**
+   * One chat-completions call expecting JSON back. Transient failures
+   * (network error, timeout, HTTP 5xx/429) get one retry; a 4xx like a
+   * bad key fails fast so the caller can fall back to mock output.
+   */
   async function chatJSON(system, user) {
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        temperature: 0.4,
-      }),
-    });
-    if (!response.ok) {
-      throw new Error(`LLM request failed: HTTP ${response.status}`);
+    let lastError = null;
+    for (let attempt = 1; attempt <= LLM_MAX_ATTEMPTS; attempt++) {
+      let response;
+      try {
+        response = await fetchImpl(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: system },
+              { role: 'user', content: user },
+            ],
+            temperature: 0.4,
+          }),
+          signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
+        });
+      } catch (error) {
+        lastError = error;
+        continue;
+      }
+      if (response.ok) {
+        const data = await response.json();
+        const content = data.choices?.[0]?.message?.content ?? '';
+        return parseJSONLoose(content);
+      }
+      lastError = new Error(`LLM request failed: HTTP ${response.status}`);
+      const transient = response.status === 429 || response.status >= 500;
+      if (!transient) break;
     }
-    const data = await response.json();
-    const content = data.choices?.[0]?.message?.content ?? '';
-    return parseJSONLoose(content);
+    throw lastError ?? new Error('LLM request failed');
   }
 
   return {
     mode,
     model: mode === 'remote' ? model : null,
+
+    /** Human-readable status for the UI badge. */
+    status() {
+      if (mode === 'mock') {
+        return {
+          mode,
+          label: 'Offline demo mode — Tutor and Quizzer generate locally from your notes. Set LLM_API_KEY to use a real model.',
+        };
+      }
+      let host = baseUrl;
+      try {
+        host = new URL(baseUrl).host;
+      } catch {
+        // keep raw baseUrl
+      }
+      return { mode, label: `Connected LLM: ${model} via ${host}. Falls back to demo mode if the API is unreachable.` };
+    },
 
     /** Explain a topic, ideally grounded in the student's notes. */
     async explain(topic, notes = '') {
@@ -61,10 +99,19 @@ export function createLLM(env = process.env) {
               (notes
                 ? `Base the explanation on these class notes:\n${notes}\n`
                 : '') +
-              'Return JSON: {"summary": "2-3 sentence explanation", "keyPoints": ["...", "..."]} with 3-5 key points.',
+              'Return JSON: {"summary": "2-3 sentence explanation", "keyPoints": ["...", "..."], ' +
+              '"example": "one concrete real-life example in 1-2 sentences", ' +
+              '"selfCheck": "one question the student can answer to check understanding"} with 3-5 key points.',
           );
           if (parsed?.summary && Array.isArray(parsed.keyPoints)) {
-            return { topic, summary: parsed.summary, keyPoints: parsed.keyPoints, source: 'remote' };
+            return {
+              topic,
+              summary: parsed.summary,
+              keyPoints: parsed.keyPoints,
+              example: typeof parsed.example === 'string' ? parsed.example : null,
+              selfCheck: typeof parsed.selfCheck === 'string' ? parsed.selfCheck : null,
+              source: 'remote',
+            };
           }
         } catch {
           // fall through to mock
@@ -82,7 +129,8 @@ export function createLLM(env = process.env) {
             'You write short, fair quiz questions for school students. Reply with JSON only.',
             `Write ${count} quiz questions about "${topic}". ` +
               (notes ? `Use only facts from these notes:\n${notes}\n` : '') +
-              'Mix multiple choice and short answer. Return JSON: {"questions": [' +
+              'Mix multiple choice and short answer, from easy recall to one harder "why/how" question. ' +
+              'Every question needs a one-sentence explanation of the correct answer. Return JSON: {"questions": [' +
               '{"type": "choice", "prompt": "...", "choices": ["...", "...", "...", "..."], "correctIndex": 0, "explanation": "..."}, ' +
               '{"type": "text", "prompt": "...", "acceptedAnswers": ["..."], "explanation": "..."}]}',
           );
@@ -156,10 +204,17 @@ function extractTerm(sentence) {
 function mockExplain(topic, notes) {
   const sentences = splitSentences(notes).map(stripBold);
   if (sentences.length > 0) {
+    // Prefer a term the student bolded anywhere in their notes.
+    const boldTerm = String(notes).match(/\*\*([^*]+)\*\*/)?.[1]?.trim();
+    const keyTerm = boldTerm ?? extractTerm(splitSentences(notes)[0] ?? '');
     return {
       topic,
       summary: sentences.slice(0, 2).join(' '),
       keyPoints: sentences.slice(0, 5),
+      example: keyTerm
+        ? `Anchor it with the term "${keyTerm}": say out loud where ${keyTerm} appears in ${topic} and what it does, without looking at your notes.`
+        : `Connect ${topic} to something you saw this week — a plant, a meal, a phone battery — and explain the link in one sentence.`,
+      selfCheck: `Without looking: what is ${topic}, and what are its main parts or steps?`,
       source: 'mock',
     };
   }
@@ -174,6 +229,8 @@ function mockExplain(topic, notes) {
       `Give one real-life example of ${topic}.`,
       `Note what ${topic} is often confused with, and how they differ.`,
     ],
+    example: `Pick one everyday situation and describe how ${topic} shows up in it.`,
+    selfCheck: `Can you explain ${topic} to a friend in under a minute, with one example?`,
     source: 'mock',
   };
 }

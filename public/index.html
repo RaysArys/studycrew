@@ -68,9 +68,14 @@
           <input type="number" id="daily-minutes" min="10" max="600" step="5" value="50" />
         </label>
       </div>
-      <button class="primary" id="build-plan">Build my plan</button>
-      <p class="error" id="plan-error" hidden></p>
-      <p class="summary" id="plan-summary" hidden></p>
+      <div class="button-row">
+        <button class="primary" id="build-plan">Build my plan</button>
+        <button class="ghost" id="load-demo">Load demo data</button>
+        <button class="ghost" id="reset-progress">Reset progress</button>
+      </div>
+      <p class="error" id="plan-error" role="alert" hidden></p>
+      <p class="summary" id="plan-summary" aria-live="polite" hidden></p>
+      <p class="hint" id="plan-empty">No plan yet. Build one above — or load the demo data to see a full plan, finished missions, and review cards right away.</p>
       <div id="plan-output"></div>
     </section>
 
@@ -81,6 +86,14 @@
           Topic
           <select id="topic-select"></select>
         </label>
+        <label>
+          Quiz questions
+          <select id="quiz-count">
+            <option value="3">3 questions</option>
+            <option value="5" selected>5 questions</option>
+            <option value="8">8 questions</option>
+          </select>
+        </label>
         <label class="wide">
           Your class notes for this topic
           <textarea id="notes" rows="5" placeholder="Paste your notes here. Bold key terms like **chlorophyll** to help the Quizzer."></textarea>
@@ -90,18 +103,20 @@
         <button class="primary tutor-btn" id="teach">Teach me</button>
         <button class="primary quizzer-btn" id="quiz">Quiz me</button>
       </div>
-      <p class="error" id="learn-error" hidden></p>
-      <div id="explanation" hidden>
+      <p class="error" id="learn-error" role="alert" hidden></p>
+      <div id="explanation" aria-live="polite" hidden>
         <h3 id="explanation-title"></h3>
         <p id="explanation-summary"></p>
         <ul id="explanation-points"></ul>
+        <p id="explanation-example" hidden></p>
+        <p id="explanation-selfcheck" hidden></p>
       </div>
       <form id="quiz-form" hidden>
         <h3>Quiz</h3>
         <div id="quiz-questions"></div>
         <button type="submit" class="primary quizzer-btn">Submit answers</button>
       </form>
-      <div id="quiz-results" hidden></div>
+      <div id="quiz-results" aria-live="polite" hidden></div>
     </section>
 
     <section class="card" id="review-section">
@@ -111,7 +126,7 @@
         then grade yourself honestly — SM-2 schedules the next review.
       </p>
       <button class="ghost" id="refresh-due">Refresh queue</button>
-      <p class="summary" id="due-summary"></p>
+      <p class="summary" id="due-summary" aria-live="polite"></p>
       <div id="due-list"></div>
     </section>
 
@@ -144,8 +159,8 @@
         </label>
       </div>
       <button class="primary gradbuddy-btn" id="gb-check">Check my college costs</button>
-      <p class="error" id="gb-error" hidden></p>
-      <div id="gb-result" hidden></div>
+      <p class="error" id="gb-error" role="alert" hidden></p>
+      <div id="gb-result" aria-live="polite" hidden></div>
     </section>
   </main>
 

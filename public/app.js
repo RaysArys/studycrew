@@ -58,6 +58,35 @@ function showError(id, message) {
   el.hidden = !message;
 }
 
+// Dates in StudyCrew are local calendar days. toISOString() would give
+// the UTC day, which is yesterday/tomorrow for half the world — always
+// build "YYYY-MM-DD" from local parts instead.
+function localISODate(date = new Date()) {
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${mm}-${dd}`;
+}
+
+function formatDayLabel(isoDate) {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric',
+  });
+}
+
+/** Disable a button and swap its label while an async action runs. */
+async function withBusy(button, busyLabel, action) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = busyLabel;
+  try {
+    return await action();
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Progress strip
 // ---------------------------------------------------------------------------
@@ -101,17 +130,61 @@ function parseTopics(text) {
 
 async function buildPlan() {
   showError('plan-error', null);
+  const topics = parseTopics($('topics').value);
+  if (topics.length === 0) {
+    showError('plan-error', 'Add at least one syllabus topic, one per line.');
+    return;
+  }
+  if (!$('exam-date').value) {
+    showError('plan-error', 'Pick your exam date.');
+    return;
+  }
+  await withBusy($('build-plan'), 'Building…', async () => {
+    try {
+      const { plan, summary, progress } = await api('/api/plan', {
+        topics,
+        examDate: $('exam-date').value,
+        dailyMinutes: Number($('daily-minutes').value),
+      });
+      state.plan = plan;
+      renderPlan(summary);
+      renderProgress(progress);
+      syncTopicSelect();
+    } catch (error) {
+      showError('plan-error', error.message);
+    }
+  });
+}
+
+async function loadDemo() {
+  showError('plan-error', null);
+  await withBusy($('load-demo'), 'Loading demo…', async () => {
+    try {
+      const { plan, summary, progress } = await api('/api/demo/seed', {});
+      state.plan = plan;
+      renderPlan(summary);
+      renderProgress(progress);
+      syncTopicSelect();
+      await refreshDue();
+      $('plan-section').scrollIntoView({ behavior: 'smooth' });
+    } catch (error) {
+      showError('plan-error', error.message);
+    }
+  });
+}
+
+async function resetProgress() {
+  if (!window.confirm('Clear your plan, review cards, and streak? This cannot be undone.')) return;
+  showError('plan-error', null);
   try {
-    const topics = parseTopics($('topics').value);
-    const { plan, summary, progress } = await api('/api/plan', {
-      topics,
-      examDate: $('exam-date').value,
-      dailyMinutes: Number($('daily-minutes').value),
-    });
-    state.plan = plan;
-    renderPlan(summary);
+    const { progress } = await api('/api/reset', {});
+    state.plan = null;
+    $('plan-output').innerHTML = '';
+    $('plan-summary').hidden = true;
+    $('plan-empty').hidden = false;
     renderProgress(progress);
     syncTopicSelect();
+    await refreshDue();
   } catch (error) {
     showError('plan-error', error.message);
   }
@@ -126,12 +199,11 @@ function renderPlan(summary) {
   summaryEl.textContent =
     `${summary.days} study days · ${summary.missions} missions · ${summary.minutes} minutes total · ${doneCount} done`;
 
-  const today = new Date().toISOString().slice(0, 10);
+  $('plan-empty').hidden = true;
+  const today = localISODate();
   $('plan-output').innerHTML = plan.days
     .map((day) => {
-      const label = new Date(`${day.date}T12:00:00Z`).toLocaleDateString(undefined, {
-        weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
-      });
+      const label = formatDayLabel(day.date);
       const missions = day.missions
         .map(
           (m) => `
@@ -157,13 +229,18 @@ function renderPlan(summary) {
 }
 
 async function toggleMission(missionId, done) {
-  const { mission, progress } = await api('/api/mission/done', { missionId, done });
-  for (const day of state.plan.days) {
-    const found = day.missions.find((m) => m.id === missionId);
-    if (found) found.done = mission.done;
+  try {
+    const { mission, progress } = await api('/api/mission/done', { missionId, done });
+    for (const day of state.plan.days) {
+      const found = day.missions.find((m) => m.id === missionId);
+      if (found) found.done = mission.done;
+    }
+    renderPlan(computeSummary());
+    renderProgress(progress);
+  } catch (error) {
+    showError('plan-error', error.message);
+    renderPlan(computeSummary()); // restore checkbox to the server's truth
   }
-  renderPlan(computeSummary());
-  renderProgress(progress);
 }
 
 function computeSummary() {
@@ -215,34 +292,58 @@ function studyTopic(topic) {
   $('learn-section').scrollIntoView({ behavior: 'smooth' });
 }
 
+function requireTopicSelected() {
+  if (!$('topic-select').value) {
+    showError('learn-error', 'Build a plan first, or add a topic above, then pick it here.');
+    return false;
+  }
+  return true;
+}
+
 async function teach() {
   showError('learn-error', null);
+  if (!requireTopicSelected()) return;
   saveNotes();
-  try {
-    const { explanation } = await api('/api/tutor', {
-      topic: $('topic-select').value,
-      notes: $('notes').value,
-    });
-    $('explanation-title').textContent = `Tutor explains: ${explanation.topic}`;
-    $('explanation-summary').textContent = explanation.summary;
-    $('explanation-points').innerHTML = explanation.keyPoints
-      .map((point) => `<li>${escapeHtml(point)}</li>`)
-      .join('');
-    $('explanation').hidden = false;
-  } catch (error) {
-    showError('learn-error', error.message);
-  }
+  await withBusy($('teach'), 'Teaching…', async () => {
+    try {
+      const { explanation } = await api('/api/tutor', {
+        topic: $('topic-select').value,
+        notes: $('notes').value,
+      });
+      $('explanation-title').textContent = `Tutor explains: ${explanation.topic}`;
+      $('explanation-summary').textContent = explanation.summary;
+      $('explanation-points').innerHTML = explanation.keyPoints
+        .map((point) => `<li>${escapeHtml(point)}</li>`)
+        .join('');
+      const exampleEl = $('explanation-example');
+      exampleEl.hidden = !explanation.example;
+      exampleEl.innerHTML = explanation.example
+        ? `<strong>Example:</strong> ${escapeHtml(explanation.example)}`
+        : '';
+      const selfCheckEl = $('explanation-selfcheck');
+      selfCheckEl.hidden = !explanation.selfCheck;
+      selfCheckEl.innerHTML = explanation.selfCheck
+        ? `<strong>Check yourself:</strong> ${escapeHtml(explanation.selfCheck)}`
+        : '';
+      $('explanation').hidden = false;
+      $('explanation').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (error) {
+      showError('learn-error', error.message);
+    }
+  });
 }
 
 async function startQuiz() {
   showError('learn-error', null);
+  if (!requireTopicSelected()) return;
   saveNotes();
-  try {
-    const { sessionId, questions } = await api('/api/quiz', {
-      topic: $('topic-select').value,
-      notes: $('notes').value,
-      count: 5,
-    });
+  await withBusy($('quiz'), 'Writing quiz…', async () => {
+    try {
+      const { sessionId, questions } = await api('/api/quiz', {
+        topic: $('topic-select').value,
+        notes: $('notes').value,
+        count: Number($('quiz-count').value),
+      });
     state.quizSessionId = sessionId;
     state.quizQuestions = questions;
     $('quiz-results').hidden = true;
@@ -266,11 +367,12 @@ async function startQuiz() {
           </div>`;
       })
       .join('');
-    $('quiz-form').hidden = false;
-    $('quiz-form').scrollIntoView({ behavior: 'smooth' });
-  } catch (error) {
-    showError('learn-error', error.message);
-  }
+      $('quiz-form').hidden = false;
+      $('quiz-form').scrollIntoView({ behavior: 'smooth' });
+    } catch (error) {
+      showError('learn-error', error.message);
+    }
+  });
 }
 
 async function submitQuiz(event) {
@@ -302,6 +404,7 @@ async function submitQuiz(event) {
     $('quiz-form').hidden = true;
     renderProgress(result.progress);
     await refreshDue();
+    $('quiz-results').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (error) {
     showError('learn-error', error.message);
   }
@@ -491,17 +594,17 @@ async function init() {
   $('topics').value = SAMPLE_TOPICS;
   const exam = new Date();
   exam.setDate(exam.getDate() + 10);
-  $('exam-date').value = exam.toISOString().slice(0, 10);
+  $('exam-date').value = localISODate(exam);
+  $('exam-date').min = localISODate(new Date(Date.now() + 24 * 60 * 60 * 1000));
 
-  const { plan, llmMode, progress } = await api('/api/state');
+  const { plan, llm, progress } = await api('/api/state');
   renderProgress(progress);
-  $('llm-mode').textContent =
-    llmMode === 'remote'
-      ? 'AI mode: connected LLM (LLM_API_KEY detected).'
-      : 'AI mode: offline demo — explanations and quizzes are generated locally from your notes. Set LLM_API_KEY to use a real model.';
+  $('llm-mode').textContent = `AI mode: ${llm?.label ?? 'offline demo mode.'}`;
   if (plan) {
     state.plan = plan;
     renderPlan(computeSummary());
+  } else {
+    $('plan-empty').hidden = false;
   }
   syncTopicSelect();
   await refreshDue();
@@ -509,6 +612,8 @@ async function init() {
 }
 
 $('build-plan').addEventListener('click', buildPlan);
+$('load-demo').addEventListener('click', loadDemo);
+$('reset-progress').addEventListener('click', resetProgress);
 $('teach').addEventListener('click', teach);
 $('quiz').addEventListener('click', startQuiz);
 $('quiz-form').addEventListener('submit', submitQuiz);
