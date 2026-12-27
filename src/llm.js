@@ -265,8 +265,9 @@ function mockQuiz(topic, notes, count) {
   const allTerms = items.map((i) => i.term);
   return items.slice(0, count).map((item, index) => {
     const distractors = allTerms.filter((t) => t !== item.term);
-    if (index % 2 === 1 && distractors.length >= 3) {
-      const choices = rotate([item.term, ...distractors.slice(0, 3)], (index * 7) % 4);
+    if (index % 2 === 1 && distractors.length >= 2) {
+      const pool = [item.term, ...distractors.slice(0, 3)];
+      const choices = rotate(pool, (index * 7) % pool.length);
       return {
         id: `q${index + 1}`,
         topic,

@@ -12,6 +12,7 @@
 //   POST /api/quiz                 { topic, notes, count } -> { sessionId, questions }
 //   POST /api/grade                { sessionId, answers } -> results + new cards
 //   GET  /api/due                  review cards due today
+//   GET  /api/plan.ics             mission plan as an .ics calendar file
 //   POST /api/review               { cardId, quality } -> rescheduled card
 //   POST /api/demo/seed            load a sample plan + cards (for demos)
 //   POST /api/reset                clear all saved progress
@@ -35,6 +36,7 @@ import { createStore, publicQuestion } from './src/store.js';
 import { computeProgress } from './src/progress.js';
 import { createGradBuddy, GradBuddyError } from './src/gradbuddy.js';
 import { createCard, toISODate } from './src/sm2.js';
+import { planToICS } from './src/ics.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 const DATA_FILE =
@@ -108,6 +110,17 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && path === '/api/due') {
     return sendJSON(res, 200, { cards: crew.checker.reviewQueue(store.allCards()) });
+  }
+
+  if (req.method === 'GET' && path === '/api/plan.ics') {
+    if (!store.plan) {
+      return sendJSON(res, 404, { error: 'No plan yet — build one first, then export it.' });
+    }
+    res.writeHead(200, {
+      'content-type': 'text/calendar; charset=utf-8',
+      'content-disposition': 'attachment; filename="studycrew-plan.ics"',
+    });
+    return res.end(planToICS(store.plan));
   }
 
   if (req.method === 'GET' && path === '/api/gradbuddy/colleges') {

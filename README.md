@@ -29,7 +29,7 @@ npm start
 
 Then open <http://localhost:3000>. Sample topics and notes are prefilled, so you can build a plan, take a quiz, and review cards immediately — or click **Load demo data** to see a full plan with finished missions and review cards due right away (**Reset progress** clears everything). Your plan, flashcards, and study streak are saved to `data/studycrew.json` on this device, so restarting the server picks up right where you left off (set `STUDYCREW_DATA` to save somewhere else).
 
-Run the test suite (68 tests, fully offline — unit tests plus an end-to-end HTTP test that boots the real server):
+Run the test suite (70 tests, fully offline — unit tests plus an end-to-end HTTP test that boots the real server):
 
 ```bash
 npm test
@@ -58,6 +58,7 @@ If the API call fails (timeout after 20 s, one retry on transient errors, fast f
 - **`src/agents.js`** — wires the four agents together.
 - **`src/store.js`** — local JSON persistence: plan, SM-2 deck, and study-day history survive restarts (atomic writes, no database, no accounts). Quiz sessions stay in memory so answer keys are never written to disk.
 - **`src/progress.js`** — the progress strip: missions done (overall and today), cards due today, study streak, and days left until the exam.
+- **`src/ics.js`** — calendar export: **Export plan to calendar (.ics)** downloads every mission (plus exam day) as all-day events for Google/Apple Calendar.
 - **`src/gradbuddy.js`** — the optional *College money check* panel (see below).
 - **`server.js` + `public/`** — a zero-dependency Node server and a plain HTML/CSS/JS interface. Input is validated with plain-language 400 errors (empty topics, past exam dates, out-of-range numbers never crash the app). Quiz answer keys stay on the server; the browser never sees them.
 
